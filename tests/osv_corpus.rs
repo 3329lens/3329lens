@@ -18,8 +18,13 @@
 //!   cargo test --test osv_corpus -- --nocapture
 //! ```
 //!
-//! `tests/fixtures/osv/` holds a small vendored subset of the same corpus so the
-//! shapes this test discovered stay covered by `cargo test` alone.
+//! It has been run against the real exports of all three supported ecosystems:
+//! crates.io, PyPI and npm. The npm run exposed a real scanner defect (OSV
+//! bounds with a leading zero, e.g. `2026.04.1`, were silently unevaluable)
+//! and a generator defect in `scripts/gen_osv_cases.py` (`introduced: 0` at
+//! the end of an event list contributed no expectations); both are fixed. The
+//! shapes these runs discovered stay covered by `cargo test` alone via
+//! regression tests in `src/advisories.rs`, so the corpus is not vendored.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

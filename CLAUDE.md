@@ -67,9 +67,13 @@ fixture test passed, and OSV range handling was wrong in ways that only real dat
     cargo test --release --test osv_corpus -- --nocapture
   ```
 
-  It is skipped unless both variables are set, so plain `cargo test` doesn't run it. The doc comment
-  in `tests/osv_corpus.rs` mentions a vendored subset in `tests/fixtures/osv/`, but that directory
-  has never existed in this repo. The npm corpus hasn't been run through the differential test yet.
+  It is skipped unless both variables are set, so plain `cargo test` doesn't run it. All three
+  supported ecosystems have been validated against their real OSV exports (crates.io, PyPI, and
+  npm — 107,697 boundary cases, clean). The npm run found and fixed two bugs: a scanner-side
+  silent false negative where OSV bounds with leading zeros (e.g. `2026.04.1`) rejected *every*
+  interval, and a generator-side bug in `gen_osv_cases.py` where a trailing `introduced: 0`
+  contributed no expectations. The corpus is not vendored; the shapes it exposed are held by
+  regression tests in `src/advisories.rs`.
 - Version matching is ecosystem-aware: semver for Cargo and npm, and the crate's own PEP 440
   comparator (`pep440.rs`) for PyPI. Advisories are keyed by (ecosystem, name), so same-named
   packages in different registries can't cross-match. PyPI names are PEP 503-normalized.

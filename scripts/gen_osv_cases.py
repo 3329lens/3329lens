@@ -112,21 +112,38 @@ def affected_by(entry, version, parse):
         return False
 
     for r in non_git:
+        # `open` tracks that an `introduced` event has begun a span and no
+        # closing event has ended it. It must be separate from `low`: an
+        # `introduced: 0` (a zero sentinel) sets `low = None` -- "from the very
+        # first version" -- and that span must still run to infinity when it is
+        # never closed. Without the flag, `introduced: 0` at the end of an
+        # event list silently contributed NO matches, which is how the malware
+        # feed's `[introduced 0]` annotation produced hundreds of generator-side
+        # false expectations against the crate's (correct) union semantics.
         low = None
+        open_span = False
         for ev in r.get("events", []):
             if "introduced" in ev:
                 low = None if ev["introduced"] in ZERO_SENTINELS else ev["introduced"]
+                open_span = True
             if "fixed" in ev:
                 if _within(v, low, ev["fixed"], False, parse):
                     return True
                 low = None
+                open_span = False
             if "last_affected" in ev:
                 if _within(v, low, ev["last_affected"], True, parse):
                     return True
                 low = None
+                open_span = False
         # A span left open at the end of the event list runs to infinity.
-        if low is not None and _within(v, low, None, False, parse):
-            return True
+        if open_span:
+            if low is None:
+                # introduced: 0 with no closing event => every released version.
+                if v is not None:
+                    return True
+            elif _within(v, low, None, False, parse):
+                return True
     return False
 
 

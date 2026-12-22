@@ -49,6 +49,56 @@ pub enum ParsedVersion {
     Pep440(pep440::Version),
 }
 
+/// Parse a semver string, tolerating leading zeros in numeric components
+/// (`2026.04.1` → `2026.4.1`). Used only for *advisory* bounds and enumerated
+/// versions; the user's lockfile version still goes through strict
+/// `semver::Version::parse` in `ParsedVersion::parse`. Leading zeros are the
+/// only deviation tolerated: anything else out of scheme stays unparseable and
+/// matches nothing.
+fn parse_semver_bound(s: &str) -> Option<Version> {
+    if let Ok(v) = Version::parse(s) {
+        return Some(v);
+    }
+    /// Strip leading zeros from every dot-separated numeric identifier; leave
+    /// identifiers containing any non-digit untouched (`0.7.0-rc.1` keeps
+    /// `rc`). `0` itself becomes `0`, not the empty string.
+    fn dezero(part: &str) -> String {
+        part.split('.')
+            .map(|id| {
+                if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+                    let t = id.trim_start_matches('0');
+                    if t.is_empty() {
+                        "0".to_string()
+                    } else {
+                        t.to_string()
+                    }
+                } else {
+                    id.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(".")
+    }
+    let (core_and_pre, build) = match s.split_once('+') {
+        Some((a, b)) => (a, Some(b)),
+        None => (s, None),
+    };
+    let (core, pre) = match core_and_pre.split_once('-') {
+        Some((a, b)) => (a, Some(b)),
+        None => (core_and_pre, None),
+    };
+    let mut out = dezero(core);
+    if let Some(p) = pre {
+        out.push('-');
+        out.push_str(&dezero(p));
+    }
+    if let Some(b) = build {
+        out.push('+');
+        out.push_str(&dezero(b));
+    }
+    Version::parse(&out).ok()
+}
+
 impl ParsedVersion {
     /// Parse `version` under `ecosystem`'s scheme. `None` means the version is
     /// outside the scheme and must match nothing (we never guess).
@@ -62,9 +112,18 @@ impl ParsedVersion {
     /// Order this version against a bare version string under the same scheme.
     /// `None` when the other string is not a valid version — callers must treat
     /// that as "cannot decide" rather than as any particular ordering.
+    ///
+    /// The other string is always an *advisory-declared* bound or enumerated
+    /// version, never the user's lockfile version (that is parsed strictly by
+    /// `ParsedVersion::parse`, where an out-of-scheme version must match
+    /// nothing). OSV feeds — npm especially — carry bounds such as `2026.04.1`
+    /// whose numeric components have leading zeros, which strict SemVer
+    /// rejects. Declining those as "cannot decide" turns the whole interval
+    /// into a silent false negative, so we relax *this side only* by stripping
+    /// leading zeros from purely numeric components before parsing.
     fn cmp_str(&self, other: &str) -> Option<std::cmp::Ordering> {
         match self {
-            ParsedVersion::Semver(v) => Version::parse(other).ok().map(|o| v.cmp(&o)),
+            ParsedVersion::Semver(v) => parse_semver_bound(other).map(|o| v.cmp(&o)),
             ParsedVersion::Pep440(v) => pep440::Version::parse(other).map(|o| v.cmp(&o)),
         }
     }
@@ -965,6 +1024,46 @@ mod tests {
         assert_eq!(osv_ecosystem("PyPI"), Some(Ecosystem::PyPI));
         assert_eq!(osv_ecosystem("Debian:11"), None);
         assert_eq!(osv_ecosystem("Go"), None);
+    }
+
+    #[test]
+    fn osv_bound_with_leading_zero_still_matches() {
+        // Real-corpus regression: the npm corpus carries calver packages
+        // (nocodb) whose advisories use bounds such as `2026.04.1`. Strict
+        // SemVer rejects `04` as "invalid leading zero in minor version", and
+        // `Interval::contains` treats an unparseable bound as "cannot decide" —
+        // which turns the whole interval into a silent false negative for every
+        // version below the fix. The advisory *bound* must be tolerated here;
+        // the user's lockfile version still parses strictly.
+        let json = r##"{
+            "id": "GHSA-0000-0000-0000",
+            "affected": [{
+                "package": {"name": "nocodb", "ecosystem": "npm"},
+                "ranges": [{"type": "ECOSYSTEM", "events": [
+                    {"introduced": "0"},
+                    {"fixed": "2026.04.1"}
+                ]}]
+            }]
+        }"##;
+        let dir = std::env::temp_dir().join("lens3329-leading-zero-bound-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("GHSA-0000-0000-0000.json"), json).unwrap();
+        let db = AdvisoryDb::load_from_dir(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(
+            db.matches(&Ecosystem::Npm, "nocodb", "2026.3.1").len(),
+            1,
+            "2026.3.1 < 2026.04.1 must match; a leading-zero bound cannot silence the advisory"
+        );
+        assert!(
+            db.matches(&Ecosystem::Npm, "nocodb", "2026.4.1").is_empty(),
+            "2026.4.1 == 2026.04.1 after normalization is patched"
+        );
+        assert!(
+            db.matches(&Ecosystem::Npm, "nocodb", "2026.5.0").is_empty(),
+            "2026.5.0 > 2026.04.1 is patched"
+        );
     }
 
     #[test]

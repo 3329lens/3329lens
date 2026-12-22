@@ -5,6 +5,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/). Before 1.0, a
 breaking change bumps the minor version (0.1 → 0.2).
 
+## [Unreleased]
+
+### Security
+
+- **OSV `introduced`/`fixed` bounds with a leading zero were silently treated
+  as "cannot decide", turning the whole interval into a false negative.**
+  npm's corpus contains calendar-versioned packages (nocodb publishes versions
+  like `2026.3.1`) whose advisories use bounds such as `2026.04.1`. Strict
+  SemVer rejects the leading zero in `04`, and because 3329lens never guesses,
+  every such interval matched nothing — sixteen npm advisories were
+  effectively absent from `--advisory-db` runs against an OSV clone, and
+  `--fail-on` could exit 0 on a vulnerable lockfile. Advisory bounds are now
+  parsed with only that one deviation tolerated (leading zeros stripped from
+  purely numeric components); a user's *lockfile* version still parses strict,
+  so an out-of-scheme version can never be guessed into a match. Discovered by
+  running the npm OSV corpus through the differential test for the first time
+  (see below); the crates.io and PyPI corpora do not exercise this shape.
+  Upgrading is recommended for everyone who uses `--advisory-db` with npm
+  projects.
+
+### Changed
+
+- Lockfile-only dependency refresh: `serde`/`serde_derive` 1.0.229 → 1.0.230
+  and `pin-project-lite` 0.2.17 → 0.2.19. The earlier versions are yanked
+  upstream (`pin-project-lite` 0.2.10-0.2.18 accepted macro input that could
+  violate pin-project's drop guarantee). No 3329lens code changes.
+
+### Internal
+
+- `scripts/gen_osv_cases.py` had a generator-side bug that made `introduced: 0`
+  at the end of an event list contribute no probe expectations, understating
+  the malware feed's `[0, …)` annotation. It now distinguishes "no
+  `introduced` seen" from "`introduced` was a zero sentinel", and its output
+  is byte-identical to the reference the npm corpus differential was validated
+  against.
+- The OSV differential test suite now covers the npm corpus: 107,697 boundary
+  cases against the real export (70.9k expected-affected), 0 false positives /
+  0 false negatives. It previously covered crates.io and PyPI only, which is
+  why the leading-zero bound handling above went unseen.
+
 ## [0.2.2] - 2026-10-28
 
 ### Security
