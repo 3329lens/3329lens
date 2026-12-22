@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [Semantic Versioning](https://semver.org/). Before 1.0, a
 breaking change bumps the minor version (0.1 → 0.2).
 
-## [Unreleased]
+## [0.2.3] - 2026-12-22
 
 ### Security
 
@@ -161,6 +161,7 @@ resolves versions from Cargo, npm and PyPI lockfiles, correlates them against
 an offline RustSec/OSV advisory database, and exports text, JSON, CycloneDX 1.6
 CBOM or SARIF 2.1.0. Includes an interactive terminal dashboard.
 
+[0.2.3]: https://github.com/3329lens/3329lens/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/3329lens/3329lens/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/3329lens/3329lens/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/3329lens/3329lens/compare/v0.1.0...v0.2.0
